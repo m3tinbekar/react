@@ -11,7 +11,11 @@ import type {ReactStore} from 'shared/ReactTypes';
 import type {Fiber, FiberRoot} from './ReactInternalTypes';
 import type {Lanes} from './ReactFiberLane';
 
-import {enableStore, enableUpdaterTracking} from 'shared/ReactFeatureFlags';
+import {
+  enableSchedulingProfiler,
+  enableStore,
+  enableUpdaterTracking,
+} from 'shared/ReactFeatureFlags';
 import {
   TotalLanes,
   getPendingLanesAcrossAllRoots,
@@ -37,6 +41,7 @@ import {
   peekEntangledActionLane,
   peekEntangledActionThenable,
 } from './ReactFiberAsyncAction';
+import {markStateUpdateScheduled} from './ReactFiberDevToolsHook';
 import {StrictLegacyMode} from './ReactTypeOfMode';
 import is from 'shared/objectIs';
 import ReactSharedInternals from 'shared/ReactSharedInternals';
@@ -385,13 +390,14 @@ function updateObservedStore<T, A>(
   work.stores.set(store, writes | lane);
 
   const hostRoot = root.current;
-  if (!alreadyPending) {
+  if (!alreadyPending || enableSchedulingProfiler) {
     getReaders(store).forEach(fiber => {
       fiber.lanes = mergeLanes(fiber.lanes, lane);
       const alternate = fiber.alternate;
       if (alternate !== null) {
         alternate.lanes = mergeLanes(alternate.lanes, lane);
       }
+      if (enableSchedulingProfiler) markStateUpdateScheduled(fiber, lane);
     });
   }
   let source = hostRoot;
