@@ -29,7 +29,9 @@ import {
   enableProfilerTimer,
   enableDefaultTransitionIndicator,
   disableClientCache,
+  enableStore,
 } from 'shared/ReactFeatureFlags';
+import {retireStoreGroups} from './ReactFiberStore';
 import {clearEntangledAsyncTransitionTypes} from './ReactFiberTransitionTypes';
 
 import noop from 'shared/noop';
@@ -128,14 +130,16 @@ function pingEngtangledActionScope() {
       }
       const listeners = currentEntangledListeners;
       currentEntangledListeners = null;
+      const lane = currentEntangledLane;
       currentEntangledLane = NoLane;
+      if (enableStore) retireStoreGroups(lane);
       currentEntangledActionThenable = null;
       needsIsomorphicIndicator = false;
       for (let i = 0; i < listeners.length; i++) {
         const listener = listeners[i];
         listener();
       }
-      if (!disableClientCache) {
+      if (!disableClientCache || enableStore) {
         // Schedule a root pass so the action lane's storage is released if no
         // root still has pending work on it.
         ensureScheduleIsScheduled();

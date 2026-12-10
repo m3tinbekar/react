@@ -13,7 +13,11 @@ import type {
   ClientCacheDispatcher,
 } from 'react-reconciler/src/ReactInternalTypes';
 import type {Transition} from './ReactStartTransition';
-import type {GestureProvider, GestureOptions} from 'shared/ReactTypes';
+import type {
+  ReactStore,
+  GestureProvider,
+  GestureOptions,
+} from 'shared/ReactTypes';
 
 import {enableGestureTransition} from 'shared/ReactFeatureFlags';
 
@@ -31,6 +35,9 @@ export type SharedStateClient = {
   S: null | onStartTransitionFinish,
   G: null | onStartGestureTransitionFinish,
   C: null | ClientCacheDispatcher, // Client cache outside a render
+  onStoreWrite?: (ReactStore<any, any>, any, null | (any => any)) => void,
+  // True while invoking a queued non-transition useActionState callback.
+  isInQueuedAction?: boolean,
 
   // DEV-only
 

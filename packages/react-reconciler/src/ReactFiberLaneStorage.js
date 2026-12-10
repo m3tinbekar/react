@@ -22,7 +22,11 @@ import type {OffscreenState} from './ReactFiberOffscreenComponent';
 import type {SuspenseState} from './ReactFiberSuspenseComponent';
 import type {ActivityState} from './ReactFiberActivityComponent';
 
-import {disableClientCache, enableLegacyHidden} from 'shared/ReactFeatureFlags';
+import {
+  disableClientCache,
+  enableLegacyHidden,
+  enableStore,
+} from 'shared/ReactFeatureFlags';
 import {
   NoLanes,
   RetryLanes,
@@ -32,6 +36,7 @@ import {
   pickArbitraryLaneIndex,
   getPendingLanesAcrossAllRoots,
 } from './ReactFiberLane';
+import {getUnreadLanes} from './ReactFiberStore';
 import {peekEntangledActionLane} from './ReactFiberAsyncAction';
 import {createCursor, push, pop} from './ReactFiberStack';
 import {LegacyHiddenComponent} from './ReactWorkTags';
@@ -83,10 +88,11 @@ export function getOwnLaneOutsideRender(): Lane {
 }
 
 export function releaseLaneStorage(): void {
-  if (disableClientCache || lanesWithStorage === NoLanes) {
+  if ((disableClientCache && !enableStore) || lanesWithStorage === NoLanes) {
     return;
   }
   const kept =
+    (enableStore ? getUnreadLanes() : NoLanes) |
     getPendingLanesAcrossAllRoots() |
     getPendingCommitLanes() |
     lanesAskedForInEvent |
@@ -101,7 +107,7 @@ export function releaseLaneStorage(): void {
 }
 
 export function endLaneStorageEvent(): void {
-  if (disableClientCache) {
+  if (disableClientCache && !enableStore) {
     return;
   }
   lanesAskedForInEvent = NoLanes;
