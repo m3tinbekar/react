@@ -30,7 +30,6 @@ import {
 } from './ReactFiberLane';
 import {markUpdateLaneFromFiberToRoot} from './ReactFiberConcurrentUpdates';
 import {
-  requestUpdateLane,
   scheduleUpdateOnFiber,
   markSkippedUpdateLanes,
   isStoreUpdateDuringRender,
@@ -58,12 +57,7 @@ if (enableStore) {
   const previous = ReactSharedInternals.onStoreWrite;
   ReactSharedInternals.onStoreWrite = (store, value, apply) => {
     if (previous !== undefined) previous(store, value, apply);
-    const lane =
-      ReactSharedInternals.T !== null
-        ? requestTransitionLane(ReactSharedInternals.T)
-        : ReactSharedInternals.isInQueuedAction
-          ? SyncLane
-          : NoLanes;
+    const lane = requestTransitionLane(ReactSharedInternals.T);
     if (lane !== NoLanes) {
       unreadLanes |= lane;
       ensureScheduleIsScheduled();
@@ -337,7 +331,7 @@ function updateObservedStore<T, A>(
   // Check for an infinite update loop before changing anything, so that if
   // this throws, the write is rejected.
   checkForStoreUpdateLoop(root);
-  const lane = requestUpdateLane(root.current);
+  const lane = requestTransitionLane(ReactSharedInternals.T);
   const isRenderPhaseUpdate = __DEV__ && isStoreUpdateDuringRender(root);
   if (isRenderPhaseUpdate) {
     // Unlike the state of a component, a store is shared, so updating it
