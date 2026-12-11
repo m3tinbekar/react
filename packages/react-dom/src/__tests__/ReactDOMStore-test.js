@@ -61,6 +61,141 @@ describe('ReactDOMStore', () => {
   }
 
   // @gate enableStore
+  it('flushes a store write before flushSync returns', async () => {
+    const {flushSync} = require('react-dom');
+    const count = createStore(0, (n, delta) => n + delta);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = ReactDOMClient.createRoot(container);
+    function Counter() {
+      return <button onClick={() => count.update(1)}>{use(count)}</button>;
+    }
+    await act(() => root.render(<Counter />));
+    await act(() => {
+      flushSync(() => count.update(1));
+      expect(container.textContent).toBe('1');
+
+      // A click also has discrete priority, but isn't an explicit flush.
+      container.firstChild.click();
+      flushSync(() => {});
+      expect(container.textContent).toBe('1');
+    });
+    expect(container.textContent).toBe('2');
+    document.body.removeChild(container);
+  });
+
+  // @gate enableStore
+  it('uses the innermost priority and restores it after a thrown flush', async () => {
+    const {flushSync} = require('react-dom');
+    const store = createStore(0);
+    const container = document.createElement('div');
+    const root = ReactDOMClient.createRoot(container);
+    function Reader() {
+      return use(store);
+    }
+    await act(() => root.render(<Reader />));
+    await act(() => {
+      startTransition(() => flushSync(() => store.update(1)));
+      expect(container.textContent).toBe('1');
+      flushSync(() => startTransition(() => store.update(2)));
+      expect(container.textContent).toBe('1');
+    });
+    expect(container.textContent).toBe('2');
+    await act(() => {
+      expect(() =>
+        flushSync(() => {
+          flushSync(() => {});
+          store.update(3);
+          throw new Error('failed');
+        }),
+      ).toThrow('failed');
+      expect(container.textContent).toBe('3');
+      store.update(4);
+      flushSync(() => {});
+      expect(container.textContent).toBe('3');
+    });
+    expect(container.textContent).toBe('4');
+  });
+
+  // @gate enableStore
+  it('flushes the pending reducer value and the state updated in its transition', async () => {
+    const {flushSync} = require('react-dom');
+    const count = createStore(0, (n, delta) => n + delta);
+    const container = document.createElement('div');
+    const root = ReactDOMClient.createRoot(container);
+    let setLabel;
+    const commits = [];
+    function App() {
+      const [label, set] = React.useState('A');
+      setLabel = set;
+      const text = label + use(count);
+      React.useLayoutEffect(() => {
+        commits.push(text);
+      });
+      return text;
+    }
+    await act(() => root.render(<App />));
+    await act(() => {
+      startTransition(() => {
+        count.update(10);
+        setLabel('B');
+      });
+      flushSync(() => count.update(1));
+      expect(container.textContent).toBe('B11');
+    });
+    expect(commits).toEqual(['A0', 'B11']);
+  });
+
+  // @gate enableStore
+  it('can show a fallback when flushSync includes an earlier store transition', async () => {
+    const {flushSync} = require('react-dom');
+    const count = createStore(0, (n, delta) => n + delta);
+    const container = document.createElement('div');
+    const root = ReactDOMClient.createRoot(container);
+    let resolve;
+    const data = new Promise(r => (resolve = r));
+    function Reader() {
+      const value = use(count);
+      if (value >= 10) use(data);
+      return <span>{value}</span>;
+    }
+    await act(() =>
+      root.render(
+        <Suspense fallback={<b>Loading</b>}>
+          <Reader />
+        </Suspense>,
+      ),
+    );
+    await act(() => count.update(10));
+    expect(container.textContent).toBe('0');
+    await act(() => {
+      flushSync(() => count.update(1));
+      expect(container.querySelector('b').textContent).toBe('Loading');
+      expect(container.querySelector('span').style.display).toBe('none');
+    });
+    await act(() => resolve());
+    expect(container.textContent).toBe('11');
+  });
+
+  // @gate enableStore
+  it('does not flush a later transition when first reading a flushed store', async () => {
+    const {flushSync} = require('react-dom');
+    const detail = createStore(0);
+    const container = document.createElement('div');
+    const root = ReactDOMClient.createRoot(container);
+    function Reader() {
+      return use(detail);
+    }
+    await act(() => {
+      flushSync(() => detail.update(1));
+      detail.update(2);
+      flushSync(() => root.render(<Reader />));
+      expect(container.textContent).toBe('1');
+    });
+    expect(container.textContent).toBe('2');
+  });
+
+  // @gate enableStore
   it('a reader inside a newly inserted host component catches up without warnings', async () => {
     const store = createStore(1);
 
@@ -1046,7 +1181,7 @@ describe('ReactDOMStore', () => {
     });
   });
   // @gate enableStore
-  it('preserves transition priority between discrete and idle state updates', async () => {
+  it('flushes the store with sync state between idle state updates', async () => {
     const {flushSync} = require('react-dom');
     const store = createStore(1);
     const root = ReactDOMClient.createRoot(document.createElement('div'));
@@ -1084,7 +1219,7 @@ describe('ReactDOMStore', () => {
     });
     expect(commits).toEqual([
       [1, 1],
-      [1, 2],
+      [2, 2],
       [11, 2],
       [11, 11],
     ]);

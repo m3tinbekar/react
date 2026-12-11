@@ -1397,10 +1397,10 @@ describe('fixed reducers', () => {
       assertLog(['a']);
       await waitFor(['Read a']);
       ReactNoop.flushSync(() => store.update('b'));
-      assertLog(['ab']);
-      expect(root).toMatchRenderedOutput('Read Read ');
+      assertLog(['ab', 'Read ab', 'Read ab']);
+      expect(root).toMatchRenderedOutput('Read abRead ab');
     });
-    assertLog(['Read ab', 'Read ab']);
+    assertLog([]);
   });
 });
 
@@ -1831,10 +1831,10 @@ describe('transitions', () => {
       ReactNoop.flushSync(() => {
         b.update(10);
       });
-      assertLog([]);
-      expect(root).toMatchRenderedOutput('A:0 B:0 Both:0,0');
+      assertLog(['A:1', 'B:10', 'Both:1,10']);
+      expect(root).toMatchRenderedOutput('A:1 B:10 Both:1,10');
     });
-    assertLog(['A:1', 'B:10', 'Both:1,10']);
+    assertLog([]);
     expect(root).toMatchRenderedOutput('A:1 B:10 Both:1,10');
   });
 
@@ -4082,10 +4082,10 @@ describe('reducer errors', () => {
         startTransition(() => store.update('ready'));
         // 'next' is reduced against the pending 'ready' value.
         ReactNoop.flushSync(() => store.update('next'));
-        assertLog([]);
-        expect(root).toMatchRenderedOutput('Value: initial');
+        assertLog(['Value: next']);
+        expect(root).toMatchRenderedOutput('Value: next');
       });
-      assertLog(['Value: next']);
+      assertLog([]);
       expect(root).toMatchRenderedOutput('Value: next');
     });
 
@@ -4801,10 +4801,10 @@ describe('same as useState in a transition', () => {
       startTransition(() => store.update('a'));
       await waitFor(['Read a']);
       ReactNoop.flushSync(() => store.update('b'));
-      assertLog([]);
-      expect(root).toMatchRenderedOutput('Read Read ');
+      assertLog(['Read b', 'Read b']);
+      expect(root).toMatchRenderedOutput('Read bRead b');
     });
-    assertLog(['Read b', 'Read b']);
+    assertLog([]);
     expect(root).toMatchRenderedOutput('Read bRead b');
   });
 });

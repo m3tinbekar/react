@@ -9,7 +9,7 @@
 
 import type {ReactStore} from 'shared/ReactTypes';
 import type {Fiber, FiberRoot} from './ReactInternalTypes';
-import type {Lanes} from './ReactFiberLane';
+import type {Lane, Lanes} from './ReactFiberLane';
 
 import {
   enableSchedulingProfiler,
@@ -99,11 +99,19 @@ function saveUnreadStore(store: ReactStore<any, any>, lanes: Lanes): void {
   }
 }
 
+function requestStoreLane(): Lane {
+  const transition = ReactSharedInternals.T;
+  // An explicit startTransition inside flushSync still wins.
+  return transition === null && ReactSharedInternals.isFlushingSync
+    ? SyncLane
+    : requestTransitionLane(transition);
+}
+
 if (enableStore) {
   const previous = ReactSharedInternals.onStoreWrite;
   ReactSharedInternals.onStoreWrite = store => {
     if (previous !== undefined) previous(store);
-    const lane = requestTransitionLane(ReactSharedInternals.T);
+    const lane = requestStoreLane();
     interleavedUnreadLanes |= lane;
     saveUnreadStore(store, lane);
     ensureScheduleIsScheduled();
@@ -225,10 +233,10 @@ function getReaders(store: ReactStore<any, any>): Set<Fiber> {
   return store._readers;
 }
 
-// All transitions writing the same store must consume its latest value
-// together, including work linked through writes to another store.
+// All writes to the same store share one upcoming value. Flushing it
+// synchronously includes pending transitions and their companion updates.
 export function includeStoreLanes(root: FiberRoot, lanes: Lanes): Lanes {
-  if (!includesTransitionLane(lanes)) return lanes;
+  if (!(lanes & SyncLane) && !includesTransitionLane(lanes)) return lanes;
   const work = storeWork.get(root);
   function include(writes: Lanes) {
     if (writes & lanes) lanes |= writes;
@@ -363,7 +371,7 @@ function updateObservedStore<T, A>(
   const lane =
     isRenderPhaseUpdate && includesOnlyTransitions(currentStoreLanes)
       ? pickArbitraryLane(currentStoreLanes)
-      : requestTransitionLane(ReactSharedInternals.T);
+      : requestStoreLane();
   if (__DEV__ && isRenderPhaseUpdate) {
     // Unlike the state of a component, a store is shared, so updating it
     // during render is a side effect.

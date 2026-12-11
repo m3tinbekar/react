@@ -1977,8 +1977,10 @@ export function flushSyncFromReconciler<R>(fn: (() => R) | void): R | void {
 
   const prevTransition = ReactSharedInternals.T;
   const previousPriority = getCurrentUpdatePriority();
+  const wasFlushingSync = enableStore && ReactSharedInternals.isFlushingSync;
 
   try {
+    if (enableStore) ReactSharedInternals.isFlushingSync = true;
     setCurrentUpdatePriority(DiscreteEventPriority);
     ReactSharedInternals.T = null;
     if (fn) {
@@ -1989,6 +1991,7 @@ export function flushSyncFromReconciler<R>(fn: (() => R) | void): R | void {
   } finally {
     setCurrentUpdatePriority(previousPriority);
     ReactSharedInternals.T = prevTransition;
+    if (enableStore) ReactSharedInternals.isFlushingSync = wasFlushingSync;
 
     executionContext = prevExecutionContext;
     // Flush the immediate callbacks that were scheduled during this batch.

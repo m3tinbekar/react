@@ -164,6 +164,8 @@ export function flushSyncWorkOnAllRoots() {
   // This is allowed to be called synchronously, but the caller should check
   // the execution context first.
   flushSyncWorkAcrossRoots_impl(NoLanes);
+  // A flush that only wrote to unread stores may not have committed a root.
+  if (enableStore) retireStoreGroups(SyncLane);
 }
 
 function flushSyncWorkAcrossRoots_impl(syncTransitionLanes: Lanes | Lane) {

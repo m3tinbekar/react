@@ -94,6 +94,14 @@ async function checkInterleavedReplacement(schedule, idle) {
     await waitFor([10]);
     schedule(() => update(1));
   });
+  if (schedule === noop.flushSync) {
+    assertLog([1, 1]);
+    expect(commits).toEqual([
+      [0, 0],
+      [1, 1],
+    ]);
+    return;
+  }
   // The second hook update keeps the priority of its caller.
   assertLog(idle ? [1, 1, 1, 1] : [0, 0, 1, 1]);
   expect(commits).toEqual([[0, 0], idle ? [1, 10] : [0, 1], [1, 1]]);
@@ -110,8 +118,8 @@ it('idle state can follow a yielded store transition', async () => {
 });
 
 // @gate enableStore
-it('flushSync updates state without publishing the replacement store value', async () => {
-  await checkInterleavedReplacement(fn => noop.flushSync(fn), false);
+it('flushSync publishes the replacement with its companion state', async () => {
+  await checkInterleavedReplacement(noop.flushSync, false);
 });
 
 // @gate enableStore
@@ -1276,7 +1284,7 @@ it('rejects reading a store inside a cached function', async () => {
 });
 
 // @gate enableStore
-it('matches a transition state update even inside flushSync', async () => {
+it('flushes with urgent state and leaves an unrelated transition pending', async () => {
   store = React.unstable_createStore(0);
   let write;
   function App() {
@@ -1298,12 +1306,12 @@ it('matches a transition state update even inside flushSync', async () => {
     noop.flushSync(write);
     expect(commits).toEqual([
       [0, 0, 0],
-      [1, 0, 0],
+      [1, 0, 1],
     ]);
   });
   expect(commits).toEqual([
     [0, 0, 0],
-    [1, 0, 0],
+    [1, 0, 1],
     [1, 1, 1],
   ]);
 });

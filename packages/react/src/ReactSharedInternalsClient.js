@@ -35,6 +35,8 @@ export type SharedStateClient = {
   S: null | onStartTransitionFinish,
   G: null | onStartGestureTransitionFinish,
   C: null | ClientCacheDispatcher, // Client cache outside a render
+  // Unlike discrete events, an explicit flush forces store writes to sync.
+  isFlushingSync?: boolean,
   // Client renderers track writes made before a store has an owner.
   onStoreWrite?: (ReactStore<any, any>) => void,
 

@@ -1146,7 +1146,9 @@ function createReactNoop(
     }
     const previousTransition = ReactSharedInternals.T;
     const preivousEventPriority = currentEventPriority;
+    const wasFlushingSync = ReactSharedInternals.isFlushingSync;
     try {
+      ReactSharedInternals.isFlushingSync = true;
       // $FlowFixMe[constant-condition]
       ReactSharedInternals.T = null;
       currentEventPriority = DiscreteEventPriority;
@@ -1159,6 +1161,7 @@ function createReactNoop(
     } finally {
       ReactSharedInternals.T = previousTransition;
       currentEventPriority = preivousEventPriority;
+      ReactSharedInternals.isFlushingSync = wasFlushingSync;
       NoopRenderer.flushSyncWork();
     }
   }
