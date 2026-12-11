@@ -36,7 +36,7 @@ import {
   pickArbitraryLaneIndex,
   getPendingLanesAcrossAllRoots,
 } from './ReactFiberLane';
-import {getUnreadLanes} from './ReactFiberStore';
+import {unreadLanes} from './ReactFiberStore';
 import {peekEntangledActionLane} from './ReactFiberAsyncAction';
 import {createCursor, push, pop} from './ReactFiberStack';
 import {LegacyHiddenComponent} from './ReactWorkTags';
@@ -92,7 +92,7 @@ export function releaseLaneStorage(): void {
     return;
   }
   const kept =
-    (enableStore ? getUnreadLanes() : NoLanes) |
+    (enableStore ? unreadLanes : NoLanes) |
     getPendingLanesAcrossAllRoots() |
     getPendingCommitLanes() |
     lanesAskedForInEvent |

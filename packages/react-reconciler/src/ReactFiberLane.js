@@ -887,6 +887,20 @@ export function markRootUpdated(root: FiberRoot, updateLane: Lane) {
   }
 }
 
+// Preserve the suspended lanes when scheduling a skipped store write.
+export function markRootStoreRetry(
+  root: FiberRoot,
+  lanes: Lanes,
+  skipped: Lanes,
+): void {
+  const missing = skipped & ~root.pendingLanes;
+  if (missing !== NoLanes) {
+    root.pendingLanes |= missing;
+    addPendingLanesAcrossRoots(missing);
+    markRootEntangled(root, lanes | missing);
+  }
+}
+
 export function markRootSuspended(
   root: FiberRoot,
   suspendedLanes: Lanes,

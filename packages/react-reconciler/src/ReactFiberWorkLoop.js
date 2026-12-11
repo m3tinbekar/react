@@ -156,6 +156,7 @@ import {
 } from './ReactWorkTags';
 import {
   prepareStoreRender,
+  retryFirstStoreReads,
   retireStoreGroups,
   commitStores,
   publishStores,
@@ -1516,6 +1517,7 @@ function finishConcurrentRender(
         workInProgressDeferredLane,
         didAttemptEntireTree,
       );
+      if (enableStore) retryFirstStoreReads(root, lanes);
       return;
     }
     case RootErrored: {
@@ -3856,7 +3858,7 @@ function commitRoot(
     suspendedRetryLanes,
   );
 
-  if (enableStore) retireStoreGroups(entangledLanes);
+  if (enableStore) retireStoreGroups(entangledLanes, root);
 
   // Reset this before firing side effects so we can detect recursive updates.
   didIncludeCommitPhaseUpdate = false;
