@@ -22,6 +22,7 @@ import {
   ERRORED,
   createCacheNode,
   getChildCacheNode,
+  cacheThenableUntilSettled,
 } from 'shared/ReactCacheNode';
 
 function createCacheRoot<T>(): WeakMap<Function | Object, CacheNode<T>> {
@@ -70,31 +71,42 @@ export function cache<A: Iterable<mixed>, T>(fn: (...A) => T): (...A) => T {
       }
       throw cacheNode.v;
     }
-    const units = enableFlightLedgers ? dispatcher.units : null;
-    try {
-      let result: T;
+    const args = arguments;
+    const call = () => {
+      const units = enableFlightLedgers ? dispatcher.units : null;
       if (units !== null) {
-        // Passing `arguments` to the hooks can force V8 to allocate it on cache
-        // hits too. Copy it here so that allocation stays on the miss path.
-        const args = [];
-        for (let i = 0, l = arguments.length; i < l; i++) {
-          args[i] = arguments[i];
+        const copiedArgs = [];
+        for (let i = 0, l = args.length; i < l; i++) {
+          copiedArgs[i] = args[i];
         }
         // $FlowFixMe[incompatible-type]: We don't want to use rest arguments since we transpile the code.
-        result = units.miss(cacheNode, fn, args);
-      } else {
-        // $FlowFixMe[incompatible-type]: We don't want to use rest arguments since we transpile the code.
-        result = fn.apply(null, arguments);
+        return units.miss(cacheNode, fn, copiedArgs);
       }
+      // $FlowFixMe[incompatible-type]: We don't want to use rest arguments since we transpile the code.
+      return fn.apply(null, args);
+    };
+    try {
+      const runWithCacheEntry = dispatcher.runWithCacheEntry;
+      const result =
+        runWithCacheEntry !== undefined
+          ? runWithCacheEntry(cacheNode, call)
+          : call();
       const terminatedNode: TerminatedCacheNode<T> = cacheNode as any;
       terminatedNode.s = TERMINATED;
       terminatedNode.v = result;
       return result;
     } catch (error) {
-      // We store the first error that's thrown and rethrow it.
-      const erroredNode: ErroredCacheNode<T> = cacheNode as any;
-      erroredNode.s = ERRORED;
-      erroredNode.v = error;
+      const peekThrownThenable = dispatcher.peekThrownThenable;
+      const thenable =
+        peekThrownThenable !== undefined ? peekThrownThenable(error) : null;
+      if (thenable !== null) {
+        cacheThenableUntilSettled(cacheNode, thenable);
+      } else {
+        // We store the first error that's thrown and rethrow it.
+        const erroredNode: ErroredCacheNode<T> = cacheNode as any;
+        erroredNode.s = ERRORED;
+        erroredNode.v = error;
+      }
       throw error;
     }
   };

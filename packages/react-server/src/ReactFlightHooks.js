@@ -15,7 +15,11 @@ import {
   REACT_MEMO_CACHE_SENTINEL,
   REACT_CONTEXT_TYPE,
 } from 'shared/ReactSymbols';
-import {createThenableState, trackUsedThenable} from './ReactFlightThenable';
+import {
+  createThenableState,
+  trackUsedThenable,
+  peekThrownThenable,
+} from './ReactFlightThenable';
 import {isClientReference} from './ReactFlightServerConfig';
 
 let currentRequest: null | Request = null;
@@ -37,6 +41,34 @@ export function prepareToUseHooksForComponent(
   thenableState = prevThenableState;
   if (__DEV__) {
     currentComponentDebugInfo = componentDebugInfo;
+  }
+}
+
+// Run cached functions with their own `use()` thenable state so a cache hit
+// on replay doesn't shift the caller's `use()` indices. If the function
+// suspends, stash its state by cache entry so the retry reuses its thenables.
+const suspendedEntries = new WeakMap<Object, ThenableState>();
+
+export function runWithCacheEntry<T>(entry: Object, callback: () => T): T {
+  const prevState = thenableState;
+  const prevIndex = thenableIndexCounter;
+  const retryState = suspendedEntries.get(entry);
+  if (retryState !== undefined) {
+    suspendedEntries.delete(entry);
+  }
+  thenableState = retryState === undefined ? null : retryState;
+  thenableIndexCounter = 0;
+  try {
+    return callback();
+  } catch (error) {
+    const state = thenableState;
+    if (state !== null && peekThrownThenable(error) !== null) {
+      suspendedEntries.set(entry, state);
+    }
+    throw error;
+  } finally {
+    thenableState = prevState;
+    thenableIndexCounter = prevIndex;
   }
 }
 

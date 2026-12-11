@@ -18,6 +18,7 @@ import type {
   ReactComponentInfo,
   ReactDebugInfo,
   ReactKey,
+  Thenable,
 } from 'shared/ReactTypes';
 import type {TransitionTypes} from 'react/src/ReactTransitionType';
 import type {
@@ -491,6 +492,10 @@ export type AsyncDispatcher = {
   cacheSignal: () => null | AbortSignal,
   // Client cache dispatcher. Absent on the server.
   clientCache?: ClientCacheDispatcher,
+  // Installed by Flight. Runs a cached function with its own use() state.
+  runWithCacheEntry?: <T>(entry: Object, callback: () => T) => T,
+  // Installed by Flight. Peeks the suspended thenable for a thrown value.
+  peekThrownThenable?: (thrownValue: mixed) => null | Thenable<mixed>,
   // Installed by Flight when the host supports async context.
   units: null | UnitCacheHooks,
   addToLedger?: (ledger: Ledger<empty>, entry: mixed) => void,

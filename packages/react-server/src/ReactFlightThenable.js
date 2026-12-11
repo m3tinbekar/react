@@ -173,3 +173,20 @@ export function getSuspendedThenable(): Thenable<mixed> {
   suspendedThenable = null;
   return thenable;
 }
+
+// Peeks the suspended thenable for a thrown value without clearing
+// `suspendedThenable`, so the work loop can still consume it.
+export function peekThrownThenable(thrownValue: mixed): null | Thenable<mixed> {
+  if (thrownValue === SuspenseException) {
+    return suspendedThenable;
+  }
+  if (
+    typeof thrownValue === 'object' &&
+    thrownValue !== null &&
+    // $FlowFixMe[method-unbinding]
+    typeof thrownValue.then === 'function'
+  ) {
+    return thrownValue as any;
+  }
+  return null;
+}
