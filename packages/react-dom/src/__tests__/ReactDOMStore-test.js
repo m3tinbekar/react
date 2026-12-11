@@ -548,7 +548,8 @@ describe('ReactDOMStore', () => {
     await act(() => {
       startTransition(() => store.update('T'));
     });
-    assertLog([]);
+    // Try hydrating B before retrying the transition. Neither attempt commits.
+    assertLog(['B: A', 'B: T']);
     expect(container.textContent).toBe('AA');
 
     // A discrete event hydrates the boundary at a higher priority than the
@@ -724,51 +725,273 @@ describe('ReactDOMStore', () => {
     );
   });
 
-  // A reader inside a dehydrated boundary isn't subscribed until it hydrates,
-  // and it hydrates with the store's initial value, which is what the server
-  // rendered. A store update doesn't reach into the boundary. The reader
-  // catches up to the latest value after it hydrates.
+  // The reader can't subscribe until it hydrates. While the server HTML
+  // is visible, its boundary stands in for the missing subscription.
   describe('dehydrated boundaries', () => {
     // @gate enableStore
     it('keeps a live reader consistent with visible server HTML while hydration is suspended', async () => {
+      const {store, container, button, resolve} =
+        await hydrateWithBlockedReader();
+      expect(container.textContent).toBe('00');
+      await act(() => store.update(1));
+      expect(container.textContent).toBe('00');
+      await act(() => resolve());
+      expect(container.textContent).toBe('11');
+      expect(container.querySelector('button')).toBe(button);
+    });
+
+    // The first client attempt suspends before it can subscribe to the store.
+    async function hydrateWithBlockedReader({
+      read = true,
+      nested = null,
+      activity = false,
+      beforeHydration = 0,
+      differentStore = false,
+      firstRead = false,
+    } = {}) {
       const store = createStore(0);
+      const detail = differentStore ? createStore(0) : store;
       let pending = null;
       let resolve;
+      let reveal;
+      let select;
 
       function Live() {
-        return <span>{use(store)}</span>;
+        const [selected, setSelected] = React.useState(false);
+        select = () => setSelected(true);
+        const [visible, setVisible] = React.useState(!firstRead);
+        reveal = () => setVisible(true);
+        return (
+          <span data-selected={selected}>{visible ? use(store) : '-'}</span>
+        );
       }
-      function Late() {
-        if (pending !== null) use(pending);
-        return <button>{use(store)}</button>;
+      function Reader() {
+        if (pending && nested === 'inner') use(pending);
+        return <button>{read ? use(detail) : 'other'}</button>;
+      }
+      function Blocked() {
+        if (pending && nested !== 'inner') use(pending);
+        return nested ? (
+          <Suspense>
+            <Reader />
+          </Suspense>
+        ) : (
+          <Reader />
+        );
       }
       const app = (
         <>
           <Live />
-          <Suspense fallback="Loading">
-            <Late />
-          </Suspense>
+          {activity ? (
+            <Activity>
+              <Blocked />
+            </Activity>
+          ) : (
+            <Suspense fallback="Loading">
+              <Blocked />
+            </Suspense>
+          )}
         </>
       );
       const container = document.createElement('div');
       container.innerHTML = ReactDOMServer.renderToString(app);
-      pending = new Promise(r => (resolve = r));
-      await act(() => {
-        ReactDOMClient.hydrateRoot(container, app);
-      });
-      expect(container.textContent).toBe('00');
-
-      await act(() => startTransition(() => store.update(1)));
-      // The boundary may show a fallback. If its HTML is still visible,
-      // both readers must display the same value.
       const button = container.querySelector('button');
-      if (button !== null && button.style.display !== 'none') {
-        expect(container.querySelector('span').textContent).toBe(
-          button.textContent,
-        );
-      }
+      pending = new Promise(r => (resolve = r));
+      // Let the first write finish without subscribers. Optionally enqueue
+      // a second write in the same event as hydrateRoot.
+      if (beforeHydration > 0) await act(() => store.update(1));
+      let root;
+      await act(() => {
+        if (beforeHydration === 2) store.update(2);
+        root = ReactDOMClient.hydrateRoot(container, app);
+      });
+      return {container, button, store, detail, resolve, root, reveal, select};
+    }
+
+    // @gate enableStore
+    it('an urgent state update can commit while the store transition waits for hydration', async () => {
+      const {store, container, select, resolve} =
+        await hydrateWithBlockedReader();
+      await act(() => store.update(1));
+      await act(() => require('react-dom').flushSync(select));
+      expect(container.querySelector('span').dataset.selected).toBe('true');
+      expect(container.textContent).toBe('00');
       await act(() => resolve());
       expect(container.textContent).toBe('11');
+    });
+
+    // @gate enableStore
+    it('does not wait for an unrelated dehydrated boundary without store reads', async () => {
+      const {store, container, button, resolve} =
+        await hydrateWithBlockedReader({read: false});
+      await act(() => store.update(1));
+      expect(container.textContent).toBe('1other');
+      await act(() => resolve());
+      expect(container.querySelector('button')).toBe(button);
+    });
+
+    // @gate enableStore
+    it('waits conservatively for a boundary reading a different store until it hydrates', async () => {
+      const {store, container, resolve} = await hydrateWithBlockedReader({
+        differentStore: true,
+      });
+      await act(() => store.update(1));
+      expect(container.textContent).toBe('00');
+      await act(() => resolve());
+      expect(container.textContent).toBe('10');
+    });
+
+    // @gate enableStore
+    it('waits for a dehydrated store reader when a sibling updates state in the same transition', async () => {
+      const {store, container, select, resolve, button} =
+        await hydrateWithBlockedReader({firstRead: true});
+      // Neither component has read the store on the client.
+      await act(() => {
+        startTransition(() => {
+          select();
+          store.update(1);
+        });
+      });
+      const sibling = container.querySelector('span');
+      expect(sibling.dataset.selected).toBe('false');
+      expect(button.textContent).toBe('0');
+      await act(() => resolve());
+      expect(sibling.dataset.selected).toBe('true');
+      expect(button.textContent).toBe('1');
+      expect(container.querySelector('button')).toBe(button);
+    });
+
+    // @gate enableStore
+    it('keeps writes to a live store and a dehydrated store together', async () => {
+      const {store, detail, container, resolve} =
+        await hydrateWithBlockedReader({differentStore: true});
+      await act(() => {
+        startTransition(() => {
+          store.update(1);
+          detail.update(1);
+        });
+      });
+      expect(container.textContent).toBe('00');
+      await act(() => resolve());
+      expect(container.textContent).toBe('11');
+    });
+
+    // @gate enableStore
+    it('protects nested readers before the inner boundary is discovered', async () => {
+      const {store, container, button, resolve} =
+        await hydrateWithBlockedReader({nested: 'outer'});
+      await act(() => store.update(1));
+      expect(container.textContent).toBe('00');
+      await act(() => resolve());
+      expect(container.textContent).toBe('11');
+      expect(container.querySelector('button')).toBe(button);
+    });
+
+    // @gate enableStore
+    it('protects a reader inside a visible dehydrated Activity', async () => {
+      const {store, container, button, resolve} =
+        await hydrateWithBlockedReader({activity: true});
+      await act(() => store.update(1));
+      expect(container.textContent).toBe('00');
+      await act(() => resolve());
+      expect(container.textContent).toBe('11');
+      expect(container.querySelector('button')).toBe(button);
+    });
+
+    // @gate enableStore
+    it('flushSync can replace dehydrated HTML with a fallback', async () => {
+      const {store, container, resolve} = await hydrateWithBlockedReader();
+      await act(() => {
+        require('react-dom').flushSync(() => store.update(1));
+        expect(container.textContent).toBe('1Loading');
+      });
+      await act(() => resolve());
+      expect(container.textContent).toBe('11');
+    });
+
+    // @gate enableStore
+    it('protects a boundary when a store changed before hydration', async () => {
+      const {container, resolve} = await hydrateWithBlockedReader({
+        beforeHydration: 1,
+      });
+      expect(container.textContent).toBe('00');
+      await act(() => resolve());
+      expect(container.textContent).toBe('11');
+    });
+
+    // @gate enableStore
+    it('protects a boundary when a sibling first reads an already updated store', async () => {
+      const {store, container, reveal, resolve} =
+        await hydrateWithBlockedReader({firstRead: true});
+      await act(() => store.update(1));
+      await act(() => startTransition(reveal));
+      expect(container.textContent).toBe('-0');
+      await act(() => resolve());
+      expect(container.textContent).toBe('11');
+    });
+
+    // @gate enableStore
+    it('handles repeated store updates during selective hydration', async () => {
+      const {store, container, resolve} = await hydrateWithBlockedReader();
+      for (let i = 1; i < 4; i++) {
+        await act(() => store.update(i));
+        expect(container.textContent).toBe('00');
+      }
+      await act(() => resolve());
+      expect(container.textContent).toBe('33');
+    });
+
+    // @gate enableStore
+    it('hands off the provisional subscription to a nested boundary', async () => {
+      const {store, container, resolve, button} =
+        await hydrateWithBlockedReader({nested: 'inner'});
+      await act(() => store.update(1));
+      expect(container.textContent).toBe('00');
+      await act(() => resolve());
+      expect(container.textContent).toBe('11');
+      expect(container.querySelector('button')).toBe(button);
+    });
+
+    // @gate enableStore
+    it('protects an unread write in the same event as hydration', async () => {
+      const {container, resolve, button} = await hydrateWithBlockedReader({
+        beforeHydration: 2,
+      });
+      expect(container.textContent).toBe('00');
+      await act(() => resolve());
+      expect(container.textContent).toBe('22');
+      expect(container.querySelector('button')).toBe(button);
+    });
+
+    // @gate enableStore
+    it('removing a dehydrated reader releases a pending transition', async () => {
+      const {store, container, root} = await hydrateWithBlockedReader();
+      await act(() => store.update(1));
+      expect(container.textContent).toBe('00');
+      function Replacement() {
+        return use(store);
+      }
+      await act(() => root.render(<Replacement />));
+      expect(container.textContent).toBe('1');
+      await act(() => store.update(2));
+      expect(container.textContent).toBe('2');
+    });
+
+    // @gate enableStore
+    it('does not write store markers into static markup', () => {
+      const store = createStore(0);
+      function Reader() {
+        return use(store);
+      }
+      expect(
+        ReactDOMServer.renderToStaticMarkup(
+          <Activity>
+            <Suspense>
+              <Reader />
+            </Suspense>
+          </Activity>,
+        ),
+      ).toBe('0');
     });
 
     // @gate enableStore
@@ -834,8 +1057,8 @@ describe('ReactDOMStore', () => {
         // dropped.
         updateText('Hi');
 
-        // This will throw it away and rerender.
-        await waitForAll(['Child']);
+        // Retry hydration and attempt the update while it is blocked.
+        await waitForAll(['Child', 'Child', 'Sibling']);
 
         expect(container.textContent).toBe('Hello');
 
@@ -981,9 +1204,7 @@ describe('ReactDOMStore', () => {
         store.update({text: 'Hi', className: 'hi'});
       });
 
-      // A context change would delete the dehydrated content and show the
-      // fallback. The store update doesn't reach the unhydrated reader, so the
-      // server HTML stays until the boundary hydrates.
+      // The transition keeps the server HTML visible while hydration waits.
       expect(container.getElementsByTagName('span').length).toBe(1);
       expect(ref.current).toBe(null);
       expect(container.textContent).toBe('Hello');
@@ -1062,9 +1283,7 @@ describe('ReactDOMStore', () => {
         store.update({text: 'Hi', className: 'hi'});
       });
 
-      // A context change would hide the dehydrated content and show the
-      // parent fallback. The store update doesn't reach the unhydrated reader,
-      // so the server HTML stays until the Activity boundary hydrates.
+      // The transition keeps the server HTML visible while hydration waits.
       expect(container.getElementsByTagName('span').length).toBe(1);
       expect(ref.current).toBe(null);
       expect(container.textContent).toBe('Hello');

@@ -22,6 +22,7 @@ import type {
 
 import type {ResumableState} from './ReactFizzConfig';
 import type {Request, Task, KeyNode} from './ReactFizzServer';
+import {recordStoreRead} from './ReactFizzServer';
 import type {ThenableState} from './ReactFizzThenable';
 import type {TransitionStatus} from './ReactFizzConfig';
 
@@ -854,6 +855,10 @@ function use<T>(usable: Usable<T>): T {
       // also what the client hydrates with. Updates to the store are not
       // rendered on the server.
       const store: ReactStore<T> = usable as any;
+      recordStoreRead(
+        currentlyRenderingRequest as any,
+        currentlyRenderingTask as any,
+      );
       if (__DEV__) {
         if (
           !is(store._transition, store._initial) &&

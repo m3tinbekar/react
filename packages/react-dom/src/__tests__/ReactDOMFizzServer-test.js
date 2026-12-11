@@ -6663,8 +6663,11 @@ describe('ReactDOMFizzServer', () => {
         resolveText('first suspended');
       });
 
+      // Both segments streamed before their children finished rendering.
+      const marker = gate(flags => flags.enableStore) ? '<!--S-->' : '';
+
       expect(document.getElementById('app-div').outerHTML).toEqual(
-        '<div id="app-div">start<!--$-->firststartfirst suspendedfirstend<!--/$--><!--$?--><template id="B:1"></template>[loading second]<!--/$-->end</div>',
+        `<div id="app-div">start<!--$-->${marker}firststartfirst suspendedfirstend<!--/$--><!--$?--><template id="B:1"></template>[loading second]<!--/$-->end</div>`,
       );
 
       const errors = [];
@@ -6696,7 +6699,7 @@ describe('ReactDOMFizzServer', () => {
           renderOptions.unstable_externalRuntimeSrc,
         )[0].outerHTML,
       ).toEqual(
-        '<div id="app-div">start<!--$-->firststartfirst suspendedfirstend<!--/$--><!--$-->secondstart<b>second suspended</b><!--/$-->end</div>',
+        `<div id="app-div">start<!--$-->${marker}firststartfirst suspendedfirstend<!--/$--><!--$-->${marker}secondstart<b>second suspended</b><!--/$-->end</div>`,
       );
 
       await waitForAll([]);
@@ -10976,6 +10979,94 @@ Unfortunately that previous paragraph wasn't quite long enough so I'll continue 
 
     beforeEach(() => {
       createStore = React.unstable_createStore;
+    });
+
+    // @gate enableStore
+    it('protects a store read that streamed in after the shell', async () => {
+      const store = createStore(0);
+      let pending = null;
+      let resolve;
+      function Live() {
+        return <span>{use(store)}</span>;
+      }
+      function Late() {
+        readText('streamed');
+        if (pending) use(pending);
+        return <button>{use(store)}</button>;
+      }
+      const app = (
+        <>
+          <Live />
+          <Suspense fallback="Loading">
+            <div>
+              <Late />
+            </div>
+          </Suspense>
+        </>
+      );
+      await act(() => renderToPipeableStream(app).pipe(writable));
+      await act(() => resolveText('streamed'));
+      const button = container.querySelector('button');
+      expect(button.textContent).toBe('0');
+      pending = new Promise(r => (resolve = r));
+      await clientAct(() => ReactDOMClient.hydrateRoot(container, app));
+      await clientAct(() => store.update(1));
+      expect(container.querySelector('span').textContent).toBe('0');
+      await clientAct(() => resolve());
+      expect(container.querySelector('span').textContent).toBe('1');
+      expect(container.querySelector('button')).toBe(button);
+      expect(button.textContent).toBe('1');
+    });
+
+    // @gate enableStore
+    it('does not reveal stale streamed content after a live reader updates', async () => {
+      const serverStore = createStore(0);
+      const clientStore = createStore(0);
+      let resolve;
+      const pending = new Promise(r => (resolve = r));
+      function Live({store}) {
+        return <span>{use(store)}</span>;
+      }
+      function Late({store}) {
+        if (store === serverStore) readText('streamed');
+        else use(pending);
+        return <button>{use(store)}</button>;
+      }
+      function App({store}) {
+        return (
+          <div>
+            <Live store={store} />
+            <Suspense fallback="Loading">
+              <Late store={store} />
+            </Suspense>
+          </div>
+        );
+      }
+      await act(() =>
+        renderToPipeableStream(<App store={serverStore} />).pipe(writable),
+      );
+      await clientAct(() =>
+        ReactDOMClient.hydrateRoot(container, <App store={clientStore} />),
+      );
+      await clientAct(() => clientStore.update(1));
+      expect(getVisibleChildren(container)).toEqual(
+        <div>
+          <span>1</span>Loading
+        </div>,
+      );
+      await act(() => resolveText('streamed'));
+      expect(getVisibleChildren(container)).toEqual(
+        <div>
+          <span>1</span>Loading
+        </div>,
+      );
+      await clientAct(() => resolve());
+      expect(getVisibleChildren(container)).toEqual(
+        <div>
+          <span>1</span>
+          <button>1</button>
+        </div>,
+      );
     });
 
     // @gate enableStore
