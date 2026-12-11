@@ -265,6 +265,7 @@ import {
   ContextOnlyDispatcher,
 } from './ReactFiberHooks';
 import {DefaultAsyncDispatcher} from './ReactFiberAsyncDispatcher';
+import {releaseLaneStorage} from './ReactFiberLaneStorage';
 import {
   createCapturedValueAtFiber,
   type CapturedValue,
@@ -392,6 +393,7 @@ import {
   ensureRootIsScheduled,
   flushSyncWorkOnAllRoots,
   requestTransitionLane,
+  peekTransitionLane,
 } from './ReactFiberRootScheduler';
 import {getMaskedContext, getUnmaskedContext} from './ReactFiberLegacyContext';
 import {logUncaughtError} from './ReactFiberErrorLogger';
@@ -788,6 +790,15 @@ export function hasPendingCommitEffects(): boolean {
   );
 }
 
+// View Transitions defer commit after markRootFinished clears pendingLanes,
+// so keep those lanes' storage alive until layout effects run.
+export function getPendingCommitLanes(): Lanes {
+  return pendingEffectsStatus === PENDING_MUTATION_PHASE ||
+    pendingEffectsStatus === PENDING_LAYOUT_PHASE
+    ? pendingEffectsLanes
+    : NoLanes;
+}
+
 export function getRootWithPendingPassiveEffects(): FiberRoot | null {
   return pendingEffectsStatus === PENDING_PASSIVE_PHASE
     ? pendingEffectsRoot
@@ -866,6 +877,18 @@ export function requestUpdateLane(fiber: Fiber): Lane {
     clearUseWarnings();
   }
   return eventPriorityToLane(priority);
+}
+
+// The lane an update scheduled outside a render would get, without claiming it.
+export function peekLaneOutsideRender(): Lane {
+  const transition = requestCurrentTransition();
+  if (transition !== null) {
+    if (enableGestureTransition && transition.gesture) {
+      return GestureLane;
+    }
+    return peekTransitionLane();
+  }
+  return eventPriorityToLane(resolveUpdatePriority());
 }
 
 export function requestDeferredLane(): Lane {
@@ -3584,6 +3607,7 @@ function completeRoot(
       // Stop any gestures that were committed.
       if (isGestureRender(lanes)) {
         stopCommittedGesture(root);
+        releaseLaneStorage();
       }
     }
     return;
@@ -4145,6 +4169,8 @@ function flushLayoutEffects(): void {
       workInProgressUpdateTask,
     );
   }
+
+  releaseLaneStorage();
 
   pendingEffectsStatus = PENDING_AFTER_MUTATION_PHASE;
 }

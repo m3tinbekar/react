@@ -28,6 +28,7 @@ import {
   enableComponentPerformanceTrack,
   enableProfilerTimer,
   enableDefaultTransitionIndicator,
+  disableClientCache,
 } from 'shared/ReactFeatureFlags';
 import {clearEntangledAsyncTransitionTypes} from './ReactFiberTransitionTypes';
 
@@ -133,6 +134,11 @@ function pingEngtangledActionScope() {
       for (let i = 0; i < listeners.length; i++) {
         const listener = listeners[i];
         listener();
+      }
+      if (!disableClientCache) {
+        // Schedule a root pass so the action lane's storage is released if no
+        // root still has pending work on it.
+        ensureScheduleIsScheduled();
       }
     }
   }

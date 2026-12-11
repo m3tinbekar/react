@@ -32,12 +32,17 @@ export function getCurrentUpdatePriority(): EventPriority {
   return ReactDOMSharedInternals.p; /* currentUpdatePriority */
 }
 
+// Client renderers can be imported in Node where `window` doesn't exist.
+export function getCurrentEvent(): typeof window.event | void {
+  return typeof window === 'undefined' ? undefined : window.event;
+}
+
 export function resolveUpdatePriority(): EventPriority {
   const updatePriority = ReactDOMSharedInternals.p; /* currentUpdatePriority */
   if (updatePriority !== NoEventPriority) {
     return updatePriority;
   }
-  const currentEvent = window.event;
+  const currentEvent = getCurrentEvent();
   if (currentEvent === undefined) {
     return DefaultEventPriority;
   }

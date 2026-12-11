@@ -38,6 +38,7 @@ import hasOwnProperty from 'shared/hasOwnProperty';
 import {checkAttributeStringCoercion} from 'shared/CheckStringCoercion';
 import {REACT_CONTEXT_TYPE} from 'shared/ReactSymbols';
 
+import {getCurrentEvent} from './ReactDOMUpdatePriority';
 export {
   setCurrentUpdatePriority,
   getCurrentUpdatePriority,
@@ -781,7 +782,7 @@ export function cloneMutableTextInstance(
 
 let currentPopstateTransitionEvent: Event | null = null;
 export function shouldAttemptEagerTransition(): boolean {
-  const event = window.event;
+  const event = getCurrentEvent();
   if (event && event.type === 'popstate') {
     // This is a popstate event. Attempt to render any transition during this
     // event synchronously. Unless we already attempted during this event.
@@ -806,16 +807,16 @@ export function shouldAttemptEagerTransition(): boolean {
 
 let schedulerEvent: void | Event = undefined;
 export function trackSchedulerEvent(): void {
-  schedulerEvent = window.event;
+  schedulerEvent = getCurrentEvent();
 }
 
 export function resolveEventType(): null | string {
-  const event = window.event;
+  const event = getCurrentEvent();
   return event && event !== schedulerEvent ? event.type : null;
 }
 
 export function resolveEventTimeStamp(): number {
-  const event = window.event;
+  const event = getCurrentEvent();
   return event && event !== schedulerEvent ? event.timeStamp : -1.1;
 }
 

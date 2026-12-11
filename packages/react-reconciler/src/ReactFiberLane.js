@@ -28,6 +28,7 @@ import {
   retryLaneExpirationMs,
   enableDefaultTransitionIndicator,
   enableGestureTransition,
+  disableClientCache,
 } from 'shared/ReactFeatureFlags';
 import {isDevToolsPresent} from './ReactFiberDevToolsHook';
 import {clz32} from './clz32';
@@ -717,6 +718,10 @@ export function isGestureRender(lanes: Lanes): boolean {
   return lanes === GestureLane;
 }
 
+export function peekNextTransitionUpdateLane(): Lane {
+  return nextTransitionUpdateLane;
+}
+
 export function claimNextTransitionUpdateLane(): Lane {
   // Cycle through the lanes, assigning each new transition to the next lane.
   // In most cases, this means every transition gets its own lane, until we
@@ -767,7 +772,7 @@ export function pickArbitraryLane(lanes: Lanes): Lane {
   return getHighestPriorityLane(lanes);
 }
 
-function pickArbitraryLaneIndex(lanes: Lanes) {
+export function pickArbitraryLaneIndex(lanes: Lanes): number {
   return 31 - clz32(lanes);
 }
 
@@ -816,8 +821,47 @@ export function createLaneMap<T>(initial: T): LaneMap<T> {
   return laneMap;
 }
 
+const pendingRootCountByLane: LaneMap<number> = createLaneMap(0);
+let pendingLanesAcrossAllRoots: Lanes = NoLanes;
+
+export function getPendingLanesAcrossAllRoots(): Lanes {
+  return pendingLanesAcrossAllRoots;
+}
+
+function addPendingLanesAcrossRoots(lanes: Lanes): void {
+  if (disableClientCache) {
+    return;
+  }
+  let remaining = lanes;
+  while (remaining !== NoLanes) {
+    const index = pickArbitraryLaneIndex(remaining);
+    const lane = 1 << index;
+    remaining &= ~lane;
+    if (pendingRootCountByLane[index]++ === 0) {
+      pendingLanesAcrossAllRoots |= lane;
+    }
+  }
+}
+
+function removePendingLanesAcrossRoots(lanes: Lanes): void {
+  if (disableClientCache) {
+    return;
+  }
+  let remaining = lanes;
+  while (remaining !== NoLanes) {
+    const index = pickArbitraryLaneIndex(remaining);
+    const lane = 1 << index;
+    remaining &= ~lane;
+    if (--pendingRootCountByLane[index] === 0) {
+      pendingLanesAcrossAllRoots &= ~lane;
+    }
+  }
+}
+
 export function markRootUpdated(root: FiberRoot, updateLane: Lane) {
+  const newlyPendingLanes = updateLane & ~root.pendingLanes;
   root.pendingLanes |= updateLane;
+  addPendingLanesAcrossRoots(newlyPendingLanes);
   if (enableDefaultTransitionIndicator) {
     // Mark that this lane might need a loading indicator to be shown.
     root.indicatorLanes |= updateLane & TransitionLanes;
@@ -895,6 +939,13 @@ export function markRootPinged(root: FiberRoot, pingedLanes: Lanes) {
   root.warmLanes &= ~pingedLanes;
 }
 
+export function markRootGestureFinished(root: FiberRoot) {
+  if ((root.pendingLanes & GestureLane) !== NoLanes) {
+    root.pendingLanes &= ~GestureLane;
+    removePendingLanesAcrossRoots(GestureLane);
+  }
+}
+
 export function markRootFinished(
   root: FiberRoot,
   finishedLanes: Lanes,
@@ -906,8 +957,11 @@ export function markRootFinished(
 ) {
   const previouslyPendingLanes = root.pendingLanes;
   const noLongerPendingLanes = previouslyPendingLanes & ~remainingLanes;
+  const newlyPendingLanes = remainingLanes & ~previouslyPendingLanes;
 
   root.pendingLanes = remainingLanes;
+  addPendingLanesAcrossRoots(newlyPendingLanes);
+  removePendingLanesAcrossRoots(noLongerPendingLanes);
 
   // Let's try everything again
   root.suspendedLanes = NoLanes;
@@ -1011,7 +1065,9 @@ function markSpawnedDeferredLane(
   entangledLanes: Lanes,
 ) {
   // This render spawned a deferred task. Mark it as pending.
+  const newlyPendingLanes = spawnedLane & ~root.pendingLanes;
   root.pendingLanes |= spawnedLane;
+  addPendingLanesAcrossRoots(newlyPendingLanes);
   root.suspendedLanes &= ~spawnedLane;
 
   // Entangle the spawned lane with the DeferredLane bit so that we know it
@@ -1073,7 +1129,10 @@ export function upgradePendingLanesToSync(
 ) {
   // Same as upgradePendingLaneToSync but accepts multiple lanes, so it's a
   // bit slower.
-  root.pendingLanes |= SyncLane;
+  if ((root.pendingLanes & SyncLane) === NoLanes) {
+    root.pendingLanes |= SyncLane;
+    addPendingLanesAcrossRoots(SyncLane);
+  }
   root.entangledLanes |= SyncLane;
   let lanes = lanesToUpgrade;
   while (lanes) {

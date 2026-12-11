@@ -31,6 +31,7 @@ import {
   includesSyncLane,
   markStarvedLanesAsExpired,
   claimNextTransitionUpdateLane,
+  peekNextTransitionUpdateLane,
   getNextLanesToFlushSync,
   checkIfRootIsPrerendering,
   isGestureRender,
@@ -83,6 +84,7 @@ import {peekEntangledActionLane} from './ReactFiberAsyncAction';
 
 import noop from 'shared/noop';
 import reportGlobalError from 'shared/reportGlobalError';
+import {endLaneStorageEvent} from './ReactFiberLaneStorage';
 
 import {
   startIsomorphicDefaultIndicatorIfNeeded,
@@ -315,6 +317,8 @@ function processRootScheduleInMicrotask() {
     currentEventTransitionLane = NoLane;
     startDefaultTransitionIndicatorIfNeeded();
   }
+
+  endLaneStorageEvent();
 }
 
 function startDefaultTransitionIndicatorIfNeeded() {
@@ -662,6 +666,18 @@ function scheduleImmediateRootScheduleTask() {
       processRootScheduleInImmediateTask,
     );
   }
+}
+
+// Peek at the transition lane without claiming it. Reading storage must not
+// mark a transition or form submission as pending when no update is scheduled.
+export function peekTransitionLane(): Lane {
+  if (currentEventTransitionLane !== NoLane) {
+    return currentEventTransitionLane;
+  }
+  const actionScopeLane = peekEntangledActionLane();
+  return actionScopeLane !== NoLane
+    ? actionScopeLane
+    : peekNextTransitionUpdateLane();
 }
 
 export function requestTransitionLane(
