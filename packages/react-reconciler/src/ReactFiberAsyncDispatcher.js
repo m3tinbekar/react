@@ -9,6 +9,9 @@
 
 import type {AsyncDispatcher, Fiber} from './ReactInternalTypes';
 
+import {ClientCache} from './ReactFiberClientCache';
+import {disableClientCache} from 'shared/ReactFeatureFlags';
+
 import {current as currentOwner} from './ReactCurrentFiber';
 
 function cacheSignal(): null | AbortSignal {
@@ -20,6 +23,10 @@ export const DefaultAsyncDispatcher: AsyncDispatcher = {
   cacheSignal,
   units: null,
 } as any;
+
+if (!disableClientCache) {
+  DefaultAsyncDispatcher.clientCache = ClientCache;
+}
 
 if (__DEV__) {
   DefaultAsyncDispatcher.getOwner = (): null | Fiber => {

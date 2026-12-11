@@ -20,6 +20,10 @@ import type {
   ReactKey,
 } from 'shared/ReactTypes';
 import type {TransitionTypes} from 'react/src/ReactTransitionType';
+import type {
+  TerminatedCacheNode,
+  ErroredCacheNode,
+} from 'shared/ReactCacheNode';
 import type {Ledger} from 'react-server/src/ReactFlightLedgers';
 import type {WorkTag} from './ReactWorkTags';
 import type {TypeOfMode} from './ReactTypeOfMode';
@@ -468,10 +472,25 @@ export type UnitCacheHooks = {
 // WeakMap storage keyed by consumer-owned objects or functions.
 export type LaneStorage = WeakMap<Object, any>;
 
+export type ClientCacheDispatcher = {
+  getAnswer: (
+    fn: Function,
+    args: $ReadOnlyArray<mixed>,
+  ) => TerminatedCacheNode<mixed> | ErroredCacheNode<mixed> | void,
+  setAnswer: (
+    fn: Function,
+    args: $ReadOnlyArray<mixed>,
+    status: 1 | 2,
+    value: mixed,
+  ) => void,
+};
+
 export type AsyncDispatcher = {
   // Server cache storage. Absent on the client.
   getCacheForType?: <T>(resourceType: () => T) => T,
   cacheSignal: () => null | AbortSignal,
+  // Client cache dispatcher. Absent on the server.
+  clientCache?: ClientCacheDispatcher,
   // Installed by Flight when the host supports async context.
   units: null | UnitCacheHooks,
   addToLedger?: (ledger: Ledger<empty>, entry: mixed) => void,

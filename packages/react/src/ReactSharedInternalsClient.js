@@ -8,7 +8,10 @@
  */
 
 import type {Dispatcher} from 'react-reconciler/src/ReactInternalTypes';
-import type {AsyncDispatcher} from 'react-reconciler/src/ReactInternalTypes';
+import type {
+  AsyncDispatcher,
+  ClientCacheDispatcher,
+} from 'react-reconciler/src/ReactInternalTypes';
 import type {Transition} from './ReactStartTransition';
 import type {GestureProvider, GestureOptions} from 'shared/ReactTypes';
 
@@ -27,6 +30,7 @@ export type SharedStateClient = {
   T: null | Transition, // ReactCurrentBatchConfig for Transitions
   S: null | onStartTransitionFinish,
   G: null | onStartGestureTransitionFinish,
+  C: null | ClientCacheDispatcher, // Client cache outside a render
 
   // DEV-only
 
@@ -62,6 +66,7 @@ const ReactSharedInternals: SharedStateClient = {
   A: null,
   T: null,
   S: null,
+  C: null,
 } as any;
 if (enableGestureTransition) {
   ReactSharedInternals.G = null;
