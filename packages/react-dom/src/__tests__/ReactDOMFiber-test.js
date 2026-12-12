@@ -425,6 +425,44 @@ describe('ReactDOMFiber', () => {
     expect(container.innerHTML).toBe('<div></div>');
   });
 
+  it('should preserve falsy numeric portal children on update', async () => {
+    const portalContainer = document.createElement('div');
+
+    // Single portal child (reconcileSinglePortal)
+    await act(() => {
+      root.render(ReactDOM.createPortal(1, portalContainer));
+    });
+    expect(portalContainer.textContent).toBe('1');
+    await act(() => {
+      root.render(ReactDOM.createPortal(0, portalContainer));
+    });
+    expect(portalContainer.textContent).toBe('0');
+    await act(() => {
+      root.render(ReactDOM.createPortal(NaN, portalContainer));
+    });
+    expect(portalContainer.textContent).toBe('NaN');
+    await act(() => {
+      root.render(ReactDOM.createPortal(0n, portalContainer));
+    });
+    expect(portalContainer.textContent).toBe('0');
+
+    // Portal inside an array (updatePortal)
+    await act(() => {
+      root.render([
+        ReactDOM.createPortal(1, portalContainer, 'p'),
+        <span key="s" />,
+      ]);
+    });
+    expect(portalContainer.textContent).toBe('1');
+    await act(() => {
+      root.render([
+        ReactDOM.createPortal(0, portalContainer, 'p'),
+        <span key="s" />,
+      ]);
+    });
+    expect(portalContainer.textContent).toBe('0');
+  });
+
   it('should unmount empty portal component wherever it appears', async () => {
     const portalContainer = document.createElement('div');
     let instance;
