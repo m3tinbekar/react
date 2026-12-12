@@ -96,10 +96,12 @@ export default function estimateBandwidth(): number {
   }
 
   // Fallback to the navigator.connection estimate if available
+  // Read navigator.connection once since it's a getter that may return a
+  // different value on each access.
   // $FlowFixMe[prop-missing]
-  if (navigator.connection) {
-    // $FlowFixMe[incompatible-use]
-    const downlink: ?number = navigator.connection.downlink;
+  const connection = navigator.connection;
+  if (connection) {
+    const downlink: ?number = connection.downlink;
     if (typeof downlink === 'number') {
       return downlink;
     }
