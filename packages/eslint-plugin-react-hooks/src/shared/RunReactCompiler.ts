@@ -292,9 +292,12 @@ class LRUCache<K, T> {
     const entry: [K, T] = this.#values[idx] as [K, T];
 
     const len = this.#values.length;
-    for (let i = 0; i < Math.min(idx, len - 1); i++) {
-      this.#values[(this.#headIdx + i + 1) % len] =
-        this.#values[(this.#headIdx + i) % len];
+    // Shift the entries between the head and the hit back by one slot,
+    // starting from the hit so that no entry is overwritten before it is read.
+    const dist = (idx - this.#headIdx + len) % len;
+    for (let i = dist; i > 0; i--) {
+      this.#values[(this.#headIdx + i) % len] =
+        this.#values[(this.#headIdx + i - 1) % len];
     }
     this.#values[this.#headIdx] = entry;
     return entry[1];
